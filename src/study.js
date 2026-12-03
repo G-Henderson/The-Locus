@@ -1,0 +1,109 @@
+export const tasks = [
+  { id: 'hci', title: 'HCI design report', course: 'Human–Computer Interaction', days: 2, hour: 17,
+    steps: ['Write the first heading in your report.', 'Add one observation from a student interview.', 'Describe the design decision that observation informed.'] },
+  { id: 'algorithms', title: 'Algorithms problem sheet', course: 'Algorithms and Data Structures', days: 4, hour: 12,
+    steps: ['Read the first problem and underline its inputs.', 'Work through one example by hand.', 'Write down the steps your example followed.'] },
+  { id: 'database', title: 'Database schema draft', course: 'Database Systems', days: 6, hour: 16,
+    steps: ['List three things your database needs to store.', 'Sketch the links between those three entities.', 'Give each entity a primary key.'] }
+]
+
+export const buddies = [
+  { name: 'Maya', topic: 'Interaction design' },
+  { name: 'Leo', topic: 'Database revision' }
+]
+
+export function dateAt(day, offset, hour, minute = 0) {
+  const date = new Date(day)
+  date.setDate(date.getDate() + offset)
+  date.setHours(hour, minute, 0, 0)
+  return date.getTime()
+}
+
+export const timeLabel = value => new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+export const dateLabel = value => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+export const slotLabel = start => dateLabel(start) + ', ' + timeLabel(start) + '–' + timeLabel(start + 30 * 60000)
+
+// Sample calendar contains recurring teaching events in local time.
+const teaching = [
+  { days: [1, 2, 3, 4, 5], start: 9, end: 11 },
+  { days: [1, 2, 3, 4, 5], start: 14, end: 15 },
+  { days: [2, 4], start: 12, end: 13 }
+]
+const halfHour = 30 * 60000
+
+function freeStudyTimes(day) {
+  const weekday = new Date(day).getDay()
+  const weekend = weekday === 0 || weekday === 6
+  const times = []
+  for (let hour = weekend ? 11 : 9; hour < (weekend ? 15 : 17); hour += 0.5) {
+    if (!teaching.some(event => event.days.includes(weekday) && event.start < hour + 0.5 && hour < event.end)) {
+      times.push(hour)
+    }
+  }
+  return times
+}
+
+export const sessionIds = task => [task.id, task.id + '-2']
+export function weeklyTime(start) {
+  return new Date(start).getDay() + '/' + timeLabel(start)
+}
+
+export function availableTimes(now, deadline, slots, avoided) {
+  // Count how often each free time recurs in the previous teaching week.
+  const frequency = new Map()
+  for (let offset = -7; offset < 0; offset++) {
+    for (const hour of freeStudyTimes(dateAt(now, offset, 0))) {
+      frequency.set(hour, (frequency.get(hour) || 0) + 1)
+    }
+  }
+  const reserved = new Set(Object.values(slots))
+    const candidates = []
+    for (let day = now; dateAt(day, 0, 0) < deadline; day = dateAt(day, 1, 0)) {
+      for (const hour of freeStudyTimes(day)) {
+        const start = dateAt(day, 0, Math.floor(hour), (hour % 1) * 60)
+        if (start > now && start + halfHour <= deadline && !reserved.has(start) && !avoided.includes(weeklyTime(start))) {
+          candidates.push({ start, repeats: frequency.get(hour) || 0 })
+        }
+      }
+    }
+    candidates.sort((a, b) => b.repeats - a.repeats || a.start - b.start)
+    return candidates.map(candidate => candidate.start)
+}
+
+export function scheduleStudies(upcoming, now, due, slots, progress, removed, avoided) {
+  for (const task of upcoming) {
+    if (progress[task.id] >= task.steps.length) continue
+    for (const id of sessionIds(task)) {
+      if (slots[id] || removed.includes(id)) continue
+      const choices = availableTimes(now, due(task), slots, avoided)
+      // Space the two sessions across days when the deadline allows it.
+      const first = slots[task.id]
+      const next = first && choices.find(start => start >= dateAt(first, 1, 0))
+      if (choices.length) slots[id] = next || choices[0]
+    }
+  }
+}
+
+export function loadState() {
+  let saved = {}
+  try { saved = JSON.parse(localStorage.getItem('central-study-v1') || '{}') || {} } catch {}
+  const fresh = !saved.anchor || dateAt(saved.anchor, 6, 16) <= Date.now()
+  return {
+    anchor: fresh ? Date.now() : saved.anchor,
+    progress: {},
+    slots: fresh ? {} : saved.slots || {},
+    removed: fresh ? [] : saved.removed || [],
+    avoided: saved.avoided || [],
+    calendar: saved.calendar ?? true, canvas: saved.canvas ?? true,
+    calendarCollapsed: saved.calendarCollapsed ?? false,
+    hidden: saved.hidden ?? false, favourites: saved.favourites || [], room: saved.room || null,
+    profile: saved.profile || null,
+    callPreferences: {
+      microphoneId: '', speakerId: '', cameraId: '', micOn: false, cameraOn: false,
+      ...saved.callPreferences
+    },
+    focusMinutes: saved.focusMinutes ?? 25,
+    focusSession: saved.focusSession || null
+  }
+}
+

@@ -1,0 +1,9 @@
+services:
+  the-locus:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: the-locus
+    ports:
+      - "${PORT:-4170}:80"
+    restart: unless-stopped
