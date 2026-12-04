@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import Icon from './Icon.vue'
+import DistractingAppsEditor from './DistractingAppsEditor.vue'
 import SettingsPage from './SettingsPage.vue'
 import StudyCalendar from './StudyCalendar.vue'
 import lotusLogo from './assets/lotus.svg'
@@ -53,6 +54,7 @@ const onlineCount = buddies.length
 const focusMinutes = ref(state.focusMinutes)
 const focusOpen = ref(false)
 const focusNow = ref(now.value)
+const enabledBlockedSites = computed(() => state.blockedSites.filter(site => site.enabled))
 const focusTime = computed(() => {
   const seconds = Math.max(0, Math.ceil(((state.focusSession?.endsAt ?? focusNow.value) - focusNow.value) / 1000))
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -135,6 +137,9 @@ function plan() {
   }
 }
 watch([upcoming, () => state.canvas, () => state.calendar], plan, { immediate: true })
+watch(() => Boolean(state.focusSession), active => {
+  document.body.classList.toggle('focus-mode', active)
+}, { immediate: true })
 watch(() => state.focusSession?.endsAt, (endsAt) => {
   clearInterval(focusClock)
   if (!endsAt) return
@@ -152,6 +157,7 @@ onUnmounted(() => {
   clearTimeout(noticeTimer)
   document.removeEventListener('visibilitychange', tickFocus)
   mobileLayout.removeEventListener('change', updateMobileLayout)
+  document.body.classList.remove('focus-mode')
 })
 
 async function open(name) {
@@ -228,14 +234,17 @@ function startFocus() {
 
   focusNow.value = Date.now()
   const endsAt = focusNow.value + minutes * 60000
+  const blockedSites = enabledBlockedSites.value.map(site => site.url)
   state.focusMinutes = minutes
-  state.focusSession = { endsAt }
+  state.focusSession = { endsAt, blockedSites }
 
   if (focusOpen.value) {
     openFocusRoom()
   } else {
     close()
-    tell('Focus session started.')
+    tell(blockedSites.length
+      ? `Focus session started · ${blockedSites.length} ${blockedSites.length === 1 ? 'website' : 'websites'} blocked.`
+      : 'Focus session started.')
   }
 }
 function openFocusRoom() {
@@ -278,16 +287,16 @@ function leaveRoom() {
       <Icon name="calendar"/>Show calendar
     </button>
     <nav aria-label="Study tools">
-      <button class="primary focus-button" :aria-label="state.focusSession ? 'Focus session controls' : 'Focus'" @click="openFocus">
-        <Icon name="timer" :size="20"/>Focus
+      <button class="primary focus-button" :class="{ 'is-active': state.focusSession }" :aria-label="state.focusSession ? 'Focus session controls' : 'Focus'" @click="openFocus">
+        <Icon name="timer" :size="20"/>{{ state.focusSession ? 'Focusing' : 'Focus' }}
       </button>
       <button class="quiet settings-button" title="Settings" aria-label="Settings" @click="openSettings"><Icon name="settings" :size="21"/></button>
     </nav>
   </header>
 
   <nav class="mobile-nav" aria-label="Main navigation">
-    <button class="primary focus-button mobile-focus-button" :aria-label="state.focusSession ? 'Focus session controls' : 'Focus'" @click="openFocus">
-      <Icon name="timer" :size="20"/>Focus
+    <button class="primary focus-button mobile-focus-button" :class="{ 'is-active': state.focusSession }" :aria-label="state.focusSession ? 'Focus session controls' : 'Focus'" @click="openFocus">
+      <Icon name="timer" :size="20"/>{{ state.focusSession ? 'Focusing' : 'Focus' }}
     </button>
     <div class="mobile-nav-items">
       <button v-for="view in mobileViews" :key="view.id" type="button"
@@ -305,7 +314,8 @@ function leaveRoom() {
 
   <SettingsPage v-if="settingsOpen" ref="settingsPage" :class="{ 'with-mini-player': state.room }"
     v-model:profile="state.profile" v-model:canvas="state.canvas" v-model:calendar="state.calendar"
-    v-model:hide-deadlines="state.hidden" v-model:call-preferences="state.callPreferences" :sessions="sessions"
+    v-model:hide-deadlines="state.hidden" v-model:call-preferences="state.callPreferences"
+    v-model:blocked-sites="state.blockedSites" :sessions="sessions"
     @back="closeSettings" @edit-session="editSession"/>
 
   <main v-show="!settingsOpen" class="workspace"
@@ -348,7 +358,7 @@ function leaveRoom() {
               <button type="submit" aria-label="Search Google"><img :src="googleLogo" width="21" height="21" alt=""></button>
               <input v-model="query" aria-label="Search Google" placeholder="Search Google" type="search" enterkeyhint="search" required>
             </form>
-            <nav class="quick-links" aria-label="Study shortcuts">
+            <nav v-if="!state.focusSession" class="quick-links" aria-label="Study shortcuts">
               <a v-for="link in quickLinks" :key="link.href" :href="link.href">
                 <img :src="link.logo" width="20" height="20" alt="">
                 {{ link.label }}
@@ -356,7 +366,20 @@ function leaveRoom() {
             </nav>
           </section>
 
-          <section v-else class="next-card" aria-labelledby="next-title">
+          <template v-else>
+            <div v-if="state.focusSession" class="focus-status-pill" role="status">
+              <span class="focus-status-text">
+                <span class="focus-dot" aria-hidden="true"></span>
+                <strong>Focus mode active</strong>
+                <span class="detail">
+                  {{ state.focusSession.blockedSites?.length
+                    ? `${state.focusSession.blockedSites.length} ${state.focusSession.blockedSites.length === 1 ? 'site' : 'sites'} blocked`
+                    : 'No sites blocked' }}
+                </span>
+              </span>
+              <button type="button" class="text-button" @click="openFocus">Session controls</button>
+            </div>
+            <section class="next-card" aria-labelledby="next-title">
             <div class="card-head">
               <h2 id="next-title">Next step</h2>
               <span v-if="state.canvas && prompt" class="step-count">Step {{ index + 1 }} of {{ selected.steps.length }}</span>
@@ -380,6 +403,7 @@ function leaveRoom() {
             <div v-else-if="!state.canvas" class="empty"><p>Connect Canvas to see your next step.</p><button class="outlined" @click="openSettings">Open settings</button></div>
             <p v-else class="empty">No upcoming assignments.</p>
           </section>
+          </template>
         </template>
 
         <section class="deadlines-view" aria-labelledby="deadlines-title">
@@ -427,7 +451,7 @@ function leaveRoom() {
     <Icon name="expand"/>
   </button>
 
-  <dialog ref="modal" :class="{ 'call-window': panel === 'room' }" aria-labelledby="dialog-title" @close="onDialogClose" @click="event => { if (event.target === modal && (event.offsetX < 0 || event.offsetX > modal.clientWidth || event.offsetY < 0 || event.offsetY > modal.clientHeight)) close() }">
+  <dialog ref="modal" :class="{ 'call-window': panel === 'room', 'focus-dialog': panel === 'focus' }" aria-labelledby="dialog-title" @close="onDialogClose" @click="event => { if (event.target === modal && (event.offsetX < 0 || event.offsetX > modal.clientWidth || event.offsetY < 0 || event.offsetY > modal.clientHeight)) close() }">
     <div class="dialog-head">
       <button v-if="panel === 'room'" class="outlined" @click="close">Back to The Locus</button>
       <h2 id="dialog-title" ref="dialogHeading" tabindex="-1">{{ panel === 'room' ? state.room?.topic : panel === 'session' ? 'Study session' : 'Focus session' }}</h2>
@@ -444,11 +468,27 @@ function leaveRoom() {
           <button class="primary" @click="endFocus()">End session</button>
         </div>
         <p v-if="state.room && !isFocusCall" class="detail">Leave your current call to open a room.</p>
+        <div class="blocked-summary">
+          <template v-if="state.focusSession.blockedSites?.length">
+            <p class="detail">Blocked during this session (simulated)</p>
+            <ul class="blocked-chips" aria-label="Blacklisted websites">
+              <li v-for="site in state.focusSession.blockedSites" :key="site">{{ site }}</li>
+            </ul>
+          </template>
+          <p v-else class="detail">No websites blocked for this session.</p>
+        </div>
       </div>
       <form v-else class="focus-form" @submit.prevent="startFocus">
         <label class="field duration-field">Duration (minutes)
           <input v-model.number="focusMinutes" type="number" inputmode="numeric" min="1" max="180" step="1" required>
         </label>
+        <div class="focus-distractions">
+          <div class="focus-distractions-head">
+            <strong>Blacklisted websites</strong>
+            <span class="detail">Selected web addresses are marked blocked when you start. Simulated in this prototype.</span>
+          </div>
+          <DistractingAppsEditor v-model="state.blockedSites" compact />
+        </div>
         <label class="switch-row">
           <span><strong>Open to friends</strong><span class="detail" id="focus-open-help">{{ state.room ? 'Leave the current call to host an open session.' : 'Starts a study call that friends can join.' }}</span></span>
           <input v-model="focusOpen" class="switch-input" type="checkbox" role="switch" aria-describedby="focus-open-help" :disabled="Boolean(state.room)">

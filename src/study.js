@@ -84,10 +84,98 @@ export function scheduleStudies(upcoming, now, due, slots, progress, removed, av
   }
 }
 
+const LEGACY_APP_URLS = {
+  instagram: 'instagram.com',
+  youtube: 'youtube.com',
+  facebook: 'facebook.com',
+  amazon: 'amazon.co.uk',
+  netflix: 'netflix.com',
+  'bbc news': 'bbc.co.uk/news',
+  bbc: 'bbc.co.uk/news'
+}
+
+const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/
+
+export const DEFAULT_BLOCKED_SITES = [
+  { id: 'instagram-com', url: 'instagram.com', enabled: true },
+  { id: 'youtube-com', url: 'youtube.com', enabled: true },
+  { id: 'facebook-com', url: 'facebook.com', enabled: true },
+  { id: 'amazon-co-uk', url: 'amazon.co.uk', enabled: true },
+  { id: 'netflix-com', url: 'netflix.com', enabled: true },
+  { id: 'bbc-co-uk-news', url: 'bbc.co.uk/news', enabled: true }
+]
+
+export function createDefaultBlockedSites() {
+  return DEFAULT_BLOCKED_SITES.map(site => ({ ...site }))
+}
+
+export function normalizeWebAddress(value) {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed || /\s/.test(trimmed)) return null
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) return null
+
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+  let parsed
+  try {
+    parsed = new URL(candidate)
+  } catch {
+    return null
+  }
+
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
+  if (!DOMAIN_PATTERN.test(host)) return null
+
+  const path = parsed.pathname.replace(/\/+/g, '/').replace(/\/+$/, '')
+  const normalized = `${host}${path}`
+  return normalized.length <= 120 ? normalized : null
+}
+
+function makeSiteId(url, usedIds) {
+  const base = url.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site'
+  let id = base
+  let suffix = 2
+  while (usedIds.has(id)) {
+    id = `${base}-${suffix++}`
+  }
+  usedIds.add(id)
+  return id
+}
+
+function migrateSiteValue(raw) {
+  if (typeof raw !== 'string') return null
+  const mapped = LEGACY_APP_URLS[raw.trim().toLowerCase()] || raw
+  return normalizeWebAddress(mapped)
+}
+
+export function normalizeBlockedSites(list) {
+  if (!Array.isArray(list)) return createDefaultBlockedSites()
+  const seenUrls = new Set()
+  const usedIds = new Set()
+  const normalized = []
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue
+    const url = migrateSiteValue(typeof item.url === 'string' ? item.url : item.name)
+    if (!url || seenUrls.has(url)) continue
+    seenUrls.add(url)
+    const rawId = typeof item.id === 'string' ? item.id.trim() : ''
+    const id = rawId && !usedIds.has(rawId) ? (usedIds.add(rawId), rawId) : makeSiteId(url, usedIds)
+    normalized.push({
+      id,
+      url,
+      enabled: item.enabled !== false
+    })
+  }
+  return normalized
+}
+
 export function loadState() {
   let saved = {}
   try { saved = JSON.parse(localStorage.getItem('central-study-v1') || '{}') || {} } catch {}
   const fresh = !saved.anchor || dateAt(saved.anchor, 6, 16) <= Date.now()
+  const rawSessionSites = saved.focusSession?.blockedSites ?? saved.focusSession?.blockedApps
   return {
     anchor: fresh ? Date.now() : saved.anchor,
     progress: {},
@@ -103,7 +191,15 @@ export function loadState() {
       ...saved.callPreferences
     },
     focusMinutes: saved.focusMinutes ?? 25,
-    focusSession: saved.focusSession || null
+    focusSession: saved.focusSession && typeof saved.focusSession.endsAt === 'number'
+      ? {
+          endsAt: saved.focusSession.endsAt,
+          blockedSites: Array.isArray(rawSessionSites)
+            ? rawSessionSites.map(migrateSiteValue).filter(Boolean)
+            : []
+        }
+      : null,
+    blockedSites: normalizeBlockedSites(saved.blockedSites ?? saved.distractingApps)
   }
 }
 

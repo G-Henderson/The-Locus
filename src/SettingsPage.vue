@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
+import DistractingAppsEditor from './DistractingAppsEditor.vue'
 import { slotLabel } from './study.js'
 
 defineProps({ sessions: { type: Array, required: true } })
@@ -11,6 +12,7 @@ const canvas = defineModel('canvas', { type: Boolean })
 const calendar = defineModel('calendar', { type: Boolean })
 const hideDeadlines = defineModel('hideDeadlines', { type: Boolean })
 const callPreferences = defineModel('callPreferences', { type: Object, required: true })
+const blockedSites = defineModel('blockedSites', { type: Array, required: true })
 
 const heading = ref(null)
 const displayName = ref('')
@@ -148,6 +150,14 @@ onMounted(refreshDevices)
         <span><strong>Hide deadlines</strong><span class="detail">Hide the deadline list and calendar markers</span></span>
         <input v-model="hideDeadlines" class="switch-input" type="checkbox" role="switch">
       </label>
+    </section>
+
+    <section class="settings-group" aria-labelledby="blocked-sites-title">
+      <div>
+        <h2 id="blocked-sites-title">Blacklisted websites</h2>
+        <p class="detail">Web addresses listed here are marked as blocked during focus sessions. Blocking is simulated in this prototype.</p>
+      </div>
+      <DistractingAppsEditor v-model="blockedSites" />
     </section>
   </main>
 </template>
