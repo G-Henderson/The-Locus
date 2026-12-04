@@ -1,10 +1,10 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import Icon from './Icon.vue'
+import LotusLogo from './LotusLogo.vue'
 import DistractingAppsEditor from './DistractingAppsEditor.vue'
 import SettingsPage from './SettingsPage.vue'
 import StudyCalendar from './StudyCalendar.vue'
-import lotusLogo from './assets/lotus.svg'
 import googleLogo from './assets/shortcuts/google.png'
 import canvasLogo from './assets/shortcuts/canvas.png'
 import calendarLogo from './assets/shortcuts/calendar.png'
@@ -12,6 +12,7 @@ import driveLogo from './assets/shortcuts/drive.png'
 import libraryLogo from './assets/shortcuts/library.png'
 import scholarLogo from './assets/shortcuts/scholar.png'
 import { availableTimes, buddies, dateAt, dateLabel, loadState, sessionIds, slotLabel, scheduleStudies, tasks, timeLabel, weeklyTime } from './study.js'
+import { deriveThemePalette } from './theme.js'
 
 const quickLinks = [
   { label: 'Canvas', href: 'https://canvas.bham.ac.uk/', logo: canvasLogo },
@@ -55,6 +56,14 @@ const focusMinutes = ref(state.focusMinutes)
 const focusOpen = ref(false)
 const focusNow = ref(now.value)
 const enabledBlockedSites = computed(() => state.blockedSites.filter(site => site.enabled))
+const showCustomBackground = computed(() => Boolean(state.theme.backgroundImage) && !state.focusSession)
+const customBgStyle = computed(() => {
+  if (!showCustomBackground.value) return null
+  const dim = state.theme.backgroundDim / 100
+  return {
+    backgroundImage: `linear-gradient(rgb(14 10 22 / ${dim}), rgb(14 10 22 / ${dim})), url(${JSON.stringify(state.theme.backgroundImage)})`
+  }
+})
 const focusTime = computed(() => {
   const seconds = Math.max(0, Math.ceil(((state.focusSession?.endsAt ?? focusNow.value) - focusNow.value) / 1000))
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -123,7 +132,9 @@ watch(state, () => {
   try {
     const { progress, ...persistentState } = state
     localStorage.setItem('central-study-v1', JSON.stringify(persistentState))
-  } catch { /* Still usable in memory. */ }
+  } catch {
+    tell('Could not save settings to browser storage.')
+  }
 }, { deep: true })
 
 function tell(message) {
@@ -137,6 +148,15 @@ function plan() {
   }
 }
 watch([upcoming, () => state.canvas, () => state.calendar], plan, { immediate: true })
+watch(() => state.theme.accent, accent => {
+  const palette = deriveThemePalette(accent)
+  for (const [token, value] of Object.entries(palette)) {
+    document.documentElement.style.setProperty(token, value)
+  }
+}, { immediate: true })
+watch(showCustomBackground, active => {
+  document.body.classList.toggle('has-custom-bg', active)
+}, { immediate: true })
 watch(() => Boolean(state.focusSession), active => {
   document.body.classList.toggle('focus-mode', active)
 }, { immediate: true })
@@ -157,7 +177,7 @@ onUnmounted(() => {
   clearTimeout(noticeTimer)
   document.removeEventListener('visibilitychange', tickFocus)
   mobileLayout.removeEventListener('change', updateMobileLayout)
-  document.body.classList.remove('focus-mode')
+  document.body.classList.remove('focus-mode', 'has-custom-bg')
 })
 
 async function open(name) {
@@ -279,8 +299,9 @@ function leaveRoom() {
 </script>
 
 <template>
+  <div v-if="showCustomBackground" class="custom-bg-layer" aria-hidden="true" :style="customBgStyle"></div>
   <header v-show="!settingsOpen" class="toolbar">
-    <h1 class="brand-title mobile-title"><img :src="lotusLogo" width="28" height="28" alt="">The Locus</h1>
+    <h1 class="brand-title mobile-title"><LotusLogo :size="28"/>The Locus</h1>
     <button v-if="showCalendar && state.calendarCollapsed" ref="showCalendarButton" type="button"
       class="outlined calendar-toggle show-calendar" aria-controls="calendar-view" aria-expanded="false"
       @click="setCalendarCollapsed(false)">
@@ -301,11 +322,11 @@ function leaveRoom() {
     <div class="mobile-nav-items">
       <button v-for="view in mobileViews" :key="view.id" type="button"
         :aria-current="!settingsOpen && activeView === view.id ? 'page' : undefined" :aria-controls="`${view.id}-view`"
-        :aria-label="view.id === 'calls' ? `${view.label}, ${onlineCount} online` : undefined"
+        :aria-label="view.id === 'calls' ? (state.hideFriends ? view.label : `${view.label}, ${onlineCount} online`) : undefined"
         @click="showView(view.id)">
         <span class="mobile-nav-icon" aria-hidden="true">
           <Icon :name="view.icon" :size="21"/>
-          <span v-if="view.id === 'calls'" class="online-count">{{ onlineCount }}</span>
+          <span v-if="view.id === 'calls' && !state.hideFriends" class="online-count">{{ onlineCount }}</span>
         </span>
         {{ view.label }}
       </button>
@@ -314,8 +335,9 @@ function leaveRoom() {
 
   <SettingsPage v-if="settingsOpen" ref="settingsPage" :class="{ 'with-mini-player': state.room }"
     v-model:profile="state.profile" v-model:canvas="state.canvas" v-model:calendar="state.calendar"
-    v-model:hide-deadlines="state.hidden" v-model:call-preferences="state.callPreferences"
-    v-model:blocked-sites="state.blockedSites" :sessions="sessions"
+    v-model:hide-deadlines="state.hidden" v-model:hide-friends="state.hideFriends"
+    v-model:call-preferences="state.callPreferences" v-model:blocked-sites="state.blockedSites"
+    v-model:theme="state.theme" :focus-active="Boolean(state.focusSession)" :sessions="sessions"
     @back="closeSettings" @edit-session="editSession"/>
 
   <main v-show="!settingsOpen" class="workspace"
@@ -353,7 +375,7 @@ function leaveRoom() {
       <div id="home-view" class="home-view">
         <template v-for="section in homeSectionOrder" :key="section">
           <section v-if="section === 'search'" class="search-area" aria-label="Search and shortcuts">
-            <h1 class="brand-title desktop-title"><img :src="lotusLogo" width="42" height="42" alt="">The Locus</h1>
+            <h1 class="brand-title desktop-title"><LotusLogo :size="42"/>The Locus</h1>
             <form class="search-box" role="search" @submit.prevent="search">
               <button type="submit" aria-label="Search Google"><img :src="googleLogo" width="21" height="21" alt=""></button>
               <input v-model="query" aria-label="Search Google" placeholder="Search Google" type="search" enterkeyhint="search" required>
@@ -406,7 +428,7 @@ function leaveRoom() {
           </template>
         </template>
 
-        <section class="deadlines-view" aria-labelledby="deadlines-title">
+        <section class="deadlines-view" :class="{ collapsed: state.hidden }" aria-labelledby="deadlines-title">
           <div class="section-head">
             <h2 id="deadlines-title">Upcoming deadlines</h2>
             <button class="text-button muted" :aria-expanded="!state.hidden" aria-controls="deadline-list"
@@ -425,22 +447,29 @@ function leaveRoom() {
         </section>
       </div>
 
-      <section id="calls-view" class="calls-view" aria-labelledby="buddy-title">
+      <section id="calls-view" class="calls-view" :class="{ collapsed: state.hideFriends }" aria-labelledby="buddy-title">
         <div class="section-head">
           <h2 id="buddy-title">Friends</h2>
-          <button v-if="state.room" class="text-button" @click="open('room')">Open call</button>
+          <div class="section-head-actions">
+            <button v-if="state.room" class="text-button" @click="open('room')">Open call</button>
+            <button class="text-button muted" :aria-expanded="!state.hideFriends" aria-controls="friends-list"
+              :aria-label="state.hideFriends ? 'Show friends' : 'Hide friends'"
+              @click="state.hideFriends = !state.hideFriends">{{ state.hideFriends ? 'Show' : 'Hide' }}</button>
+          </div>
         </div>
-        <label class="buddy-filter"><input v-model="favouritesOnly" type="checkbox"> Favourites only</label>
-        <p v-if="!visibleBuddies.length" class="detail">No favourites currently studying.</p>
-        <ul aria-label="Currently studying">
-          <li v-for="buddy in visibleBuddies" :key="buddy.name" class="list-row">
-            <div class="person"><span class="avatar" aria-hidden="true">{{ buddy.name[0] }}</span><div><span class="row-title">{{ buddy.name }}</span><span class="detail">Studying · {{ buddy.topic }}</span></div></div>
-            <div class="buddy-actions">
-              <button class="star" :aria-label="(state.favourites.includes(buddy.name) ? 'Remove from favourites: ' : 'Add to favourites: ') + buddy.name" :aria-pressed="state.favourites.includes(buddy.name)" @click="toggleFavourite(buddy.name)">{{ state.favourites.includes(buddy.name) ? '★' : '☆' }}</button>
-              <button class="outlined small" :disabled="isFocusCall" :aria-label="'Open study session with ' + buddy.name" @click="enterRoom(buddy)">{{ state.room?.buddy === buddy.name ? 'Open' : 'Join' }}</button>
-            </div>
-          </li>
-        </ul>
+        <div v-show="!state.hideFriends" id="friends-list">
+          <label class="buddy-filter"><input v-model="favouritesOnly" type="checkbox"> Favourites only</label>
+          <p v-if="!visibleBuddies.length" class="detail">No favourites currently studying.</p>
+          <ul aria-label="Currently studying">
+            <li v-for="buddy in visibleBuddies" :key="buddy.name" class="list-row">
+              <div class="person"><span class="avatar" aria-hidden="true">{{ buddy.name[0] }}</span><div><span class="row-title">{{ buddy.name }}</span><span class="detail">Studying · {{ buddy.topic }}</span></div></div>
+              <div class="buddy-actions">
+                <button class="star" :aria-label="(state.favourites.includes(buddy.name) ? 'Remove from favourites: ' : 'Add to favourites: ') + buddy.name" :aria-pressed="state.favourites.includes(buddy.name)" @click="toggleFavourite(buddy.name)">{{ state.favourites.includes(buddy.name) ? '★' : '☆' }}</button>
+                <button class="outlined small" :disabled="isFocusCall" :aria-label="'Open study session with ' + buddy.name" @click="enterRoom(buddy)">{{ state.room?.buddy === buddy.name ? 'Open' : 'Join' }}</button>
+              </div>
+            </li>
+          </ul>
+        </div>
       </section>
     </div>
   </main>

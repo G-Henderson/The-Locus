@@ -1,3 +1,5 @@
+import { normalizeTheme } from './theme.js'
+
 export const tasks = [
   { id: 'hci', title: 'HCI design report', course: 'Human–Computer Interaction', days: 2, hour: 17,
     steps: ['Write the first heading in your report.', 'Add one observation from a student interview.', 'Describe the design decision that observation informed.'] },
@@ -184,7 +186,9 @@ export function loadState() {
     avoided: saved.avoided || [],
     calendar: saved.calendar ?? true, canvas: saved.canvas ?? true,
     calendarCollapsed: saved.calendarCollapsed ?? false,
-    hidden: saved.hidden ?? false, favourites: saved.favourites || [], room: saved.room || null,
+    hidden: saved.hidden ?? false, hideFriends: saved.hideFriends ?? false,
+    favourites: saved.favourites || [], room: saved.room || null,
+    theme: normalizeTheme(saved.theme),
     profile: saved.profile || null,
     callPreferences: {
       microphoneId: '', speakerId: '', cameraId: '', micOn: false, cameraOn: false,

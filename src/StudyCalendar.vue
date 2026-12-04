@@ -95,9 +95,9 @@ function previewDay(event, day) {
 .weekday { color: var(--muted); font-weight: 500; }
 .event-day { font-weight: 600; }
 .deadline { --mark: #f7dfbe; }
-.session { --mark: #e3d2fa; }
+.session { --mark: var(--calendar-session); }
 .event-day { background: var(--mark); }
-.event-day.deadline.session { background: linear-gradient(135deg, #f7dfbe 50%, #e3d2fa 50%); }
+.event-day.deadline.session { background: linear-gradient(135deg, #f7dfbe 50%, var(--calendar-session) 50%); }
 .month-grid [aria-current="date"] { font-weight: 700; text-decoration: underline; text-underline-offset: .2em; }
 .event-day[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 .calendar-key { gap: 1rem; margin-top: .7rem; color: var(--muted); }
